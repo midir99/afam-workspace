@@ -2,7 +2,7 @@
 
 Proyecto: archivo histórico y genealógico de San Andrés de la Cal, Tepoztlán, Morelos, México.
 
-Actualizado: 2026-11-25.
+Actualizado: 2026-12-01.
 
 ## 1. Alcance del diseño
 
@@ -70,7 +70,7 @@ erDiagram
 | `Person` → `Locality`, por `place_of_birth` | Una persona tiene cero o una localidad de nacimiento registrada; una localidad puede ser lugar de nacimiento de muchas personas. |
 | `Person` → `Locality`, por `place_of_death` | Una persona tiene cero o una localidad de fallecimiento registrada; una localidad puede ser lugar de fallecimiento de muchas personas. |
 
-La entidad de relaciones de pareja está pendiente de diseñar.
+La genealogía se registra mediante `Person.father` y `Person.mother`. Las personas con hijos en común se identifican consultando esas filiaciones dentro del mismo árbol; de ahí se obtienen las agrupaciones mostradas en la visualización.
 
 El objetivo de una actividad se identifica mediante `target_type` y `target_id`, sin FK al registro afectado. Las relaciones de la bitácora dibujadas corresponden a sus FK `tree` y `gardener`.
 
@@ -236,12 +236,16 @@ Los retratos pueden generarse a partir de la misma fotografía o de fotografías
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento de creación de esta fila. |
 | `updated_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now=True`. | Última modificación de esta fila mediante el guardado ordinario del modelo. |
 
-### 7.5. Reglas de pertenencia al árbol
+### 7.5. Reglas de pertenencia y filiación
 
 - Una persona histórica puede aparecer en árboles diferentes mediante registros independientes, con UUID distintos.
 - Dentro de un árbol, una misma ficha puede aparecer en varias ramas o vistas, por ejemplo por antepasados compartidos.
 - No se impone unicidad por nombre ni se fusionan automáticamente personas entre árboles.
 - `father` y `mother`, cuando existan, deben apuntar a personas del mismo árbol. Una FK simple solo comprueba que el destino exista; esta condición necesita validación adicional.
+- Los hijos de una persona se obtienen consultando los registros del mismo árbol cuyo `father` o `mother` apunta a ella.
+- Para cada hijo, se identifica al otro progenitor: se toma `mother` cuando la persona consultada aparece como `father`, y `father` cuando aparece como `mother`.
+- Los hijos se agrupan por el otro progenitor conocido. Los identificadores de esos progenitores se deduplican para obtener las personas con hijos en común que se muestran en la vista.
+- Los hijos cuyo otro progenitor sea desconocido se conservan con ese campo en `NULL` y su filiación conocida. No se crean personas ficticias ni se atribuye una identidad compartida a varios progenitores desconocidos. Su presentación sigue la [sección 4.4 de las reglas visuales](reglas-arbol-v2.md#44-medios-hermanos-con-el-otro-progenitor-desconocido).
 - La persona principal es el centro de la vista actual, no una propiedad fija de `Person` o `Tree`.
 
 ### 7.6. Definiciones pendientes
@@ -357,7 +361,7 @@ El nombre, los campos y las reglas están acordados. Los tamaños de texto son u
 | `id` | `UUIDField` / `uuid`, PK | Automático: `uuid.uuid4`; no editable. | Identificador de la actividad. |
 | `tree` | FK a `Tree` / `uuid` | Obligatorio; asignado por la aplicación. | Árbol al que pertenece. El comportamiento al eliminar el árbol completo queda pendiente. |
 | `gardener` | FK a `Gardener` / `uuid` | Asignado al registrar la acción; admite `NULL`. | Jardinero que realizó la acción. Usa `SET_NULL` si después se elimina su participación, conservando la actividad. |
-| `actor_name` | `TextField` / `text` | Obligatorio; capturado por la aplicación. | Nombre del jardinero al realizar la acción. Se conserva como dato histórico aunque cambie su nombre o deje el árbol. |
+| `gardener_name` | `TextField` / `text` | Obligatorio; capturado por la aplicación. | Nombre del jardinero al realizar la acción. Se conserva como dato histórico aunque cambie su nombre o deje el árbol. |
 | `action` | `CharField(10)` / `varchar(10)` | Obligatorio; sin valor predeterminado. | Acción: `created`, `updated` o `deleted`. |
 | `target_type` | `CharField(10)` / `varchar(10)` | Obligatorio; sin valor predeterminado. | Tipo del registro afectado: `tree`, `person` o `gardener`. |
 | `target_id` | `UUIDField` / `uuid`, sin FK | Obligatorio; capturado por la aplicación. | Identificador del registro afectado, conservado aunque se elimine. |
@@ -407,7 +411,7 @@ Cada dato afectado contiene sus valores `before` y `after`:
 - La existencia, el tipo y la pertenencia del objetivo se validan en la aplicación; `target_id` no tiene una FK que los compruebe. Para eliminaciones, la comprobación se realiza antes de borrar el registro.
 - Una acción significativa produce una actividad. Modificar varios campos en un mismo guardado genera una entrada con todos esos cambios.
 - Los guardados sin cambios reales y las actualizaciones puramente técnicas no generan actividades adicionales. Actualizar `Tree.updated_at` no produce otra entrada.
-- `actor_name` y `target_label` se capturan al registrar la actividad y conservan su contenido aunque después cambien los nombres de los registros relacionados.
+- `gardener_name` y `target_label` se capturan al registrar la actividad y conservan su contenido aunque después cambien los nombres de los registros relacionados.
 - La modificación, su actividad y la actualización de `Tree.updated_at` se guardan en una misma transacción.
 - La edición del contenido respeta `Tree.status`. Las acciones autorizadas de archivar y reactivar también se registran.
 - Eliminar una persona o retirar a un jardinero conserva las actividades, sus identificadores de objetivo y sus nombres históricos. La FK `gardener` puede quedar en `NULL`.
@@ -422,7 +426,7 @@ Cada dato afectado contiene sus valores `before` y `after`:
 ## 11. Reglas generales de relaciones e integridad
 
 - Se guardan vínculos directos. Abuelos, bisabuelos, hermanos, medios hermanos, nietos y bisnietos se calculan a partir de ellos; no necesitan tablas propias por nivel.
-- Tener hijos en común no demuestra que haya existido matrimonio. La filiación y la relación de pareja deben poder representarse por separado.
+- Las agrupaciones de personas con hijos en común se deducen de `father` y `mother` dentro del mismo árbol.
 - La estructura debe admitir padres desconocidos y antepasados compartidos entre ramas.
 - Se propone impedir que alguien se registre como su propio progenitor y detectar ciclos de ascendencia. Compartir un antepasado entre ramas no constituye un ciclo.
 - Estos controles comprueban coherencia del modelo; no exigen que el autor demuestre documentalmente cada parentesco.
@@ -443,7 +447,6 @@ Los comportamientos `CASCADE` y `SET_NULL` descritos corresponden a `on_delete` 
 | Autenticación | Base de `User`, identificador de acceso y requisitos del correo. |
 | Visibilidad | Valor predeterminado de `Tree.visibility` al crear un árbol. |
 | Propiedad | Uno o varios `owner`; flujo para transferir propiedad y eliminar cuentas. |
-| Parejas | Campos para registrar relaciones, matrimonios y uniones sin hijos; tratamiento de varias etapas entre las mismas personas. |
 | Fechas | Estructura para fechas parciales, aproximadas y desconocidas. |
 | Estado vital | Campo y reglas para vivo, fallecido o desconocido. |
 | Imágenes de personas | Dimensiones, formatos y ajustes de recorte de retratos y galería. |
