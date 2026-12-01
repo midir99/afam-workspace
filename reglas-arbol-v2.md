@@ -93,10 +93,19 @@ Cada nivel ocupa una franja propia en el eje vertical. El orden completo, de arr
 
 - Comparten únicamente padre o madre con la persona principal. En el documento y la presentación se utiliza el término «medios hermanos».
 - Los paternos van a la izquierda del grupo central y los maternos a la derecha. Esta separación tiene prioridad sobre la comparación de edades entre grupos.
-- Se incluyen los hijos de todas las otras parejas de cada progenitor, agrupados por el otro padre o madre que comparten. La persona principal y sus hermanos del grupo central no se repiten en estas agrupaciones.
+- Se incluyen los hijos de todas las otras parejas de cada progenitor, agrupados por el otro padre o madre conocido que comparten. Los casos con el otro progenitor desconocido siguen la sección 4.4. La persona principal y sus hermanos del grupo central no se repiten en estas agrupaciones.
 - Cada grupo queda debajo de la otra pareja del progenitor correspondiente y se ordena de mayor a menor de izquierda a derecha, independientemente del sexo.
 - El orden entre grupos sigue el primer hijo en común de cada pareja, como se establece en 3.3.
 - Cada otra pareja se conecta mediante flechas con sus hijos. El progenitor compartido con la persona principal se identifica por el lado del árbol y la anotación; no se añaden conexiones largas desde ese progenitor hacia los grupos laterales.
+
+### 4.4. Medios hermanos con el otro progenitor desconocido
+
+- Comparten la misma franja y altura que la persona principal y sus hermanos.
+- Los hijos del padre con madre desconocida van a la izquierda del grupo central; los hijos de la madre con padre desconocido van a la derecha. El lado tiene prioridad sobre la edad respecto del grupo central.
+- Cada persona ocupa un lugar independiente. No se agrupan varios hijos por tener el otro progenitor desconocido ni se supone que comparten a esa persona.
+- Dentro de cada lado se intercalan de izquierda a derecha por su año de nacimiento entre los grupos conocidos. Para ordenar, se compara el nacimiento de cada persona independiente con el del primer hijo de cada grupo conocido; se conserva la agrupación y el orden interno de esos grupos.
+- El progenitor conocido se identifica mediante el lado y la anotación de la franja, sin añadir conexiones largas desde él. No se generan nodos, nombres ni conexiones para el progenitor desconocido, ni se deduce su identidad de los apellidos.
+- Se muestran el nombre disponible y los años conocidos. Si solo se conoce el año de nacimiento, se conserva y muestra ese año sin inventar día ni mes.
 
 ## 5. Reglas de descendencia
 

@@ -128,12 +128,48 @@ const scene = build(data);
 const parentRow = scene.elements.filter(e=>e.data.kind==='person' && e.data.level==='parents').sort((a,b)=>a.position.x-b.position.x);
 assert.deepEqual(Array.from(parentRow,n=>n.data.personId),['teresa','elena','jorge-padre','leticia','rafael','manuel'],'Orden acordado de parejas paternas y maternas');
 const halfSiblings = scene.elements.filter(e=>e.data.role==='half-sibling').sort((a,b)=>a.position.x-b.position.x);
-assert.deepEqual(Array.from(halfSiblings,n=>n.data.personId),['andres','beatriz','diego','adriana','ana','luis','rosa','hugo'],'Los medios hermanos acompañan a su otro progenitor en el nuevo orden');
+const expectedHalfSiblings = ['emanuel','andres','beatriz','josefina-salamanca','diego','adriana','carmelo',
+  'alba','ana','luis','mariano','rosa','hugo','alma-marcela'];
+assert.deepEqual(Array.from(halfSiblings,n=>n.data.personId),expectedHalfSiblings,
+  'Los hijos con otro progenitor desconocido se intercalan por año en su lado, conservando los grupos conocidos');
+assert.equal(scene.stats.halfSiblings,14);
+const singleParentSiblings = [
+  {id:'emanuel',year:'1950',parentField:'fatherId',parentId:'jorge-padre',missingField:'motherId',side:'paternal'},
+  {id:'josefina-salamanca',year:'1960',parentField:'fatherId',parentId:'jorge-padre',missingField:'motherId',side:'paternal'},
+  {id:'carmelo',year:'1982',parentField:'fatherId',parentId:'jorge-padre',missingField:'motherId',side:'paternal'},
+  {id:'alba',year:'1955',parentField:'motherId',parentId:'leticia',missingField:'fatherId',side:'maternal'},
+  {id:'mariano',year:'1960',parentField:'motherId',parentId:'leticia',missingField:'fatherId',side:'maternal'},
+  {id:'alma-marcela',year:'1980',parentField:'motherId',parentId:'leticia',missingField:'fatherId',side:'maternal'}
+];
+const primaryNode = scene.elements.find(e=>e.data.role==='primary');
+const unknownParentGroups = new Set();
+for (const expected of singleParentSiblings) {
+  const person = people.get(expected.id);
+  assert.equal(person.birthDate,expected.year,'Se conserva solo el año proporcionado');
+  assert.equal(person[expected.parentField],expected.parentId,'Se registra el progenitor conocido');
+  assert.equal(person[expected.missingField],undefined,'El otro progenitor permanece sin registrar');
+  const matches = scene.elements.filter(e=>e.data.kind==='person' && e.data.personId===expected.id);
+  assert.equal(matches.length,1,'Cada nueva persona aparece una sola vez');
+  const node = matches[0];
+  assert.equal(node.data.level,'siblings');
+  assert.equal(node.position.y,primaryNode.position.y,'Comparte fila con la persona principal y sus hermanos');
+  assert(node.data.label.endsWith('\n'+expected.year));
+  assert(node.data.relation.includes('sin registrar'));
+  const group = scene.groups.find(g=>g.id===node.data.familyId);
+  assert.equal(group.familyKind,expected.side);
+  assert.equal(group.sharedParentId,expected.parentId);
+  assert.deepEqual(Array.from(group.childIds),[expected.id],'Un dato faltante no agrupa a varios hijos como familia conocida');
+  assert.equal(group.partnerId,undefined);
+  assert(!scene.elements.some(e=>e.data.kind==='person' && e.data.familyId===group.id && e.data.level==='parents'),
+    'No se crea un nodo para el progenitor desconocido');
+  unknownParentGroups.add(group.id);
+}
+assert.equal(unknownParentGroups.size,6,'Cada hijo con otro progenitor desconocido tiene su propio lugar');
 const ownPartners = scene.elements.filter(e=>e.data.role==='partner').sort((a,b)=>a.position.x-b.position.x);
 assert.deepEqual(Array.from(ownPartners,n=>n.data.personId),['frida','maria'],'Orden de las parejas de la persona principal');
 const childRow = scene.elements.filter(e=>e.data.role==='child').sort((a,b)=>a.position.x-b.position.x);
 assert.deepEqual(Array.from(childRow,n=>n.data.personId),['porfirio-hijo','juana','mario-hijo','fernanda'],'Los hijos acompañan el orden de las parejas');
-assert.equal(scene.stats.people, 54);
+assert.equal(scene.stats.people, 60);
 assert.equal(scene.stats.greatGrandparents, 8);
 assert.equal(scene.stats.greatGrandchildren, 11);
 assert.equal(scene.elements.filter(e=>e.data.kind==='color-card').length,17);
@@ -149,7 +185,10 @@ for (const text of [siblingLevel.text, siblingLevel.shortText]) {
 }
 
 const shallow = build(data, data.primaryId, {ancestorDepth:2});
-assert.equal(shallow.stats.people, 46);
+assert.equal(shallow.stats.people, 52);
+assert.deepEqual(Array.from(shallow.elements.filter(e=>e.data.role==='half-sibling')
+  .sort((a,b)=>a.position.x-b.position.x),n=>n.data.personId),expectedHalfSiblings,
+  'El orden lateral se conserva al mostrar hasta abuelos');
 assert.equal(shallow.stats.greatGrandparents, 0);
 assert.equal(shallow.levels.length, 7);
 assert.deepEqual(Array.from(scene.greatGrandchildGroups,g=>g.color),Array.from(shallow.greatGrandchildGroups,g=>g.color),'Colores estables al cambiar ascendencia');

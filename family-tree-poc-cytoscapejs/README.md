@@ -6,7 +6,7 @@ Al abrir la página, la vista comienza al 100 % y centrada en la persona princip
 
 El selector «Ascendencia» permite mostrar hasta abuelos o bisabuelos, conservando el zoom y la posición de la persona principal en pantalla. La vista inicial incluye ocho bisabuelos de ejemplo.
 
-Debajo del nombre de cada persona se muestran sus años en una línea propia: `1999-2021` cuando se conoce el fallecimiento y `1999` cuando solo se registra el nacimiento, como en el caso de una persona viva. `birthDate` y `deathDate` conservan las fechas completas; la etiqueta usa únicamente el año, sin conversiones de huso horario. Si solo se conoce el fallecimiento se muestra `?-2021`; si faltan ambas fechas se omite esa línea. La ausencia de `deathDate` por sí sola no confirma que la persona siga viva.
+Debajo del nombre de cada persona se muestran sus años en una línea propia: `1999-2021` cuando se conoce el fallecimiento y `1999` cuando solo se registra el nacimiento, como en el caso de una persona viva. `birthDate` y `deathDate` admiten una fecha completa o solo el año; la etiqueta usa únicamente el año, sin conversiones de huso horario ni días o meses inventados. Si solo se conoce el fallecimiento se muestra `?-2021`; si faltan ambas fechas se omite esa línea. La ausencia de `deathDate` por sí sola no confirma que la persona siga viva.
 
 Nombre y años forman una sola etiqueta nativa y comparten su estilo. En el navegador, el nombre se distribuye en líneas midiendo el texto con la misma fuente que Cytoscape. Los fondos compuestos incluyen también los años y las conexiones verticales empiezan debajo del bloque completo.
 
@@ -29,6 +29,8 @@ Los contenedores son elementos visuales: `data.parent` identifica el contenedor;
 
 Las parejas de la persona principal y los grupos de las otras parejas de cada progenitor se ordenan de izquierda a derecha, según el nacimiento del primer hijo común: el más antiguo va más a la izquierda. Los grupos de los padres respetan su lado paterno o materno. Cada pareja se coloca junto con su rama de hijos y nietos; las columnas de bisnietos siguen el orden visual resultante y comparten el color de su progenitor. Las flechas representan únicamente descendencia biológica. No hay conexiones entre parejas; para los medios hermanos, el progenitor compartido se identifica por el lado y la anotación. Los padres se conectan con la persona principal y sus hermanos.
 
+Los hijos de un progenitor con el otro sin registrar aparecen individualmente en la franja de hermanos: a la izquierda si son hijos del padre y a la derecha si son hijos de la madre. Se intercalan por su año de nacimiento entre los grupos conocidos, cuyo orden sigue el nacimiento del primer hijo común. Cada uno ocupa su propio lugar; la información faltante no se interpreta como un progenitor compartido. Su lado y la anotación identifican al progenitor conocido, sin generar nodos ni conexiones desde el desconocido. El ejemplo incluye a Josefina, Emanuel y Carmelo por el padre, y Alba, Alma Marcela y Mariano por la madre, con solo sus años de nacimiento.
+
 Las divisorias y las notas son capas SVG propias sincronizadas mediante la API pública de Cytoscape. Las notas permanecen en el margen derecho y dentro de la parte visible de su franja al hacer zoom o desplazarse. El texto se ajusta entre 14 y 22 píxeles; primero se compacta la tarjeta y después se usa una redacción breve que conserva las relaciones y los lados. Si solo queda una pequeña porción de la franja, su nota se oculta para evitar superposiciones. Las capas dejan pasar los gestos al árbol. Una exportación directa con `cy.png()` no incluye estas capas externas.
 
 - `tree-data.js`: personas y relaciones de ejemplo; las fechas determinan el orden.
@@ -37,6 +39,6 @@ Las divisorias y las notas son capas SVG propias sincronizadas mediante la API p
 - `app.js`: dibujo con Cytoscape.js, estilos del grafo y controles de acercamiento.
 - `styles.css`: presentación de la página.
 - `vendor/`: Cytoscape.js 3.34.4 y su licencia MIT.
-- `tests/layout.test.cjs`: comprueba parentescos, orden, franjas, espacio entre personas y fondos, conexiones y colores y formatos de años tomando a cada persona de ejemplo como raíz a ambas profundidades; incluye ascendencia incompleta y ausencia de bisnietos. Ejecutar con `node tests/layout.test.cjs` desde esta carpeta.
+- `tests/layout.test.cjs`: comprueba parentescos, orden, franjas, espacio entre personas y fondos, conexiones y colores y formatos de años tomando a cada persona de ejemplo como raíz a ambas profundidades; incluye ascendencia incompleta, orden lateral con progenitores desconocidos y ausencia de bisnietos. Ejecutar con `node tests/layout.test.cjs` desde esta carpeta.
 
 La vista muestra solamente el árbol. Los nombres y vínculos son datos ilustrativos y no representan un registro genealógico verificado. Las fechas de los bisnietos incluyen ejemplos futuros para conservar edades coherentes con los progenitores del conjunto original. La selección de otra persona y el menú contextual quedan fuera de esta prueba de dibujo.

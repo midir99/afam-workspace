@@ -31,12 +31,22 @@
       { id: 'diego', name: 'Diego Alarcón Cruz', birthDate: '1976-08-22', fatherId: 'jorge-padre', motherId: 'elena' },
       { id: 'adriana', name: 'Adriana Alarcón Cruz', birthDate: '1980-01-13', fatherId: 'jorge-padre', motherId: 'elena' },
 
+      // Hijos del padre con madre sin registrar; se conoce solo el año de nacimiento.
+      { id: 'josefina-salamanca', name: 'Josefina Alarcón Salamanca', birthDate: '1960', fatherId: 'jorge-padre' },
+      { id: 'emanuel', name: 'Emanuel Alarcón', birthDate: '1950', fatherId: 'jorge-padre' },
+      { id: 'carmelo', name: 'Carmelo Alarcón Hinojosa', birthDate: '1982', fatherId: 'jorge-padre' },
+
       { id: 'rafael', name: 'Rafael López Díaz', birthDate: '1938-09-14', deathDate: '2018-09-20' },
       { id: 'ana', name: 'Ana López Álvarez', birthDate: '1957-12-01', fatherId: 'rafael', motherId: 'leticia' },
       { id: 'luis', name: 'Luis López Álvarez', birthDate: '1958-12-19', fatherId: 'rafael', motherId: 'leticia' },
       { id: 'manuel', name: 'Manuel Rojas Pérez', birthDate: '1946-02-05' },
       { id: 'rosa', name: 'Rosa Rojas Álvarez', birthDate: '1971-04-23', fatherId: 'manuel', motherId: 'leticia' },
       { id: 'hugo', name: 'Hugo Rojas Álvarez', birthDate: '1974-06-30', fatherId: 'manuel', motherId: 'leticia' },
+
+      // Hijos de la madre con padre sin registrar; no se deduce su identidad del apellido.
+      { id: 'alba', name: 'Alba Márquez Santoyo', birthDate: '1955', motherId: 'leticia' },
+      { id: 'alma-marcela', name: 'Alma Marcela Gozo Santoyo', birthDate: '1980', motherId: 'leticia' },
+      { id: 'mariano', name: 'Mariano Santoyo', birthDate: '1960', motherId: 'leticia' },
 
       { id: 'frida', name: 'Frida Olmos Ortiz', birthDate: '1961-10-08' },
       { id: 'porfirio-hijo', name: 'Porfirio Alarcón Olmos', birthDate: '1982-05-26', fatherId: 'jorge', motherId: 'frida' },

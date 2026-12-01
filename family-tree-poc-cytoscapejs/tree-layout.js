@@ -207,12 +207,14 @@
 
     function childrenOf(personId) { return childrenIndex.get(personId) || []; }
 
-    function familiesOf(personId, excludedPeople) {
+    function familiesOf(personId, excludedPeople, separateUnknownParents) {
       const families = new Map();
       childrenOf(personId).forEach(function (child) {
         if (excludedPeople && excludedPeople.has(child.id)) return;
         const partnerId = child.fatherId === personId ? child.motherId : child.fatherId;
-        const key = partnerId || "__unknown";
+        // Missing parents do not establish a shared family: lateral children
+        // need individual slots so they can be interleaved chronologically.
+        const key = partnerId || (separateUnknownParents ? "__unknown-" + child.id : "__unknown");
         if (!families.has(key)) families.set(key, { partnerId: partnerId, partner: people.get(partnerId), children: [] });
         families.get(key).children.push(child);
       });
@@ -286,7 +288,7 @@
 
     function addHalfSiblingFamilies(parentId, kind) {
       if (!parentId || !people.has(parentId)) return;
-      const families = familiesOf(parentId, centralIds);
+      const families = familiesOf(parentId, centralIds, true);
       const total = families.reduce(function (sum, family) { return sum + familyWidth(family); }, 0) + Math.max(0, families.length - 1) * C.groupGap;
       // Read chronological groups left to right on either side of the central family.
       let left = kind === "paternal" ? centralLeft - C.groupGap - total : centralRight + C.groupGap;
@@ -295,9 +297,12 @@
         const group = groupFor(family, kind, left, right, parentId, index);
         const partnerNode = addPerson(family.partner, group.center, y.parents, "parent-partner", "parents",
           "Otra pareja del " + (kind === "paternal" ? "padre" : "madre"), group.id);
+        const relation = family.partnerId ?
+          "Medio hermano/a por parte " + (kind === "paternal" ? "del padre" : "de la madre") :
+          "Hijo/a de " + people.get(parentId).name + "; " + (kind === "paternal" ? "madre" : "padre") + " sin registrar";
         const childNodes = family.children.map(function (child, childIndex) {
           return addPerson(child, left + C.personHalfWidth + childIndex * C.pitch, y.siblings,
-            "half-sibling", "siblings", "Medio hermano/a por parte " + (kind === "paternal" ? "del padre" : "de la madre"), group.id);
+            "half-sibling", "siblings", relation, group.id);
         });
         // The common parent is identified by the side and annotation, as in v5.
         connectFamily([partnerNode], childNodes, busY("siblings"), [parentId, family.partnerId].filter(Boolean));
