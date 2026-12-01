@@ -12,7 +12,7 @@ Este documento describe el diseño vigente para admitir varios árboles y colabo
 
 `PersonBiography` contiene las biografías y autobiografías de una persona. `Biographer` permite compartir los datos de un autor entre varias biografías del mismo árbol; `PersonBiography.is_autobiography` identifica explícitamente los textos autobiográficos.
 
-`Person.created_by` identifica al jardinero que creó la ficha y `Person.updated_by`, al que realizó la última modificación de sus datos o contenidos asociados. `Person.updated_at` registra la fecha de esa modificación.
+`Tree`, `Person`, `Biographer` y `Place` incluyen `created_by`, `created_at`, `updated_by` y `updated_at`. Las biografías, imágenes, audios, videos y documentos conservan sus fechas de creación y modificación; sus responsables se consultan en `TreeActivity`. En `Person` y `Tree`, la última actualización incluye también sus contenidos relacionados.
 
 `Place` identifica lugares de cualquier país mediante un nombre, una descripción y coordenadas opcionales. Cada registro pertenece a un árbol y conserva los jardineros responsables de su creación y última modificación.
 
@@ -50,6 +50,20 @@ Las tablas indican el tipo Django y su representación prevista en PostgreSQL. `
 
 Se propone usar UUID como PK. Los tamaños de texto propuestos no son decisiones definitivas.
 
+### Atribución editorial
+
+`Tree`, `Person`, `Biographer` y `Place` incluyen `created_by`, `created_at`, `updated_by` y `updated_at`. `PersonBiography`, `PersonPicture`, `PersonAudio`, `PersonVideo` y `PersonDocument` conservan `created_at` y `updated_at`; sus responsables de creación y edición se registran en `TreeActivity`.
+
+- En las cuatro entidades con atribución directa, `created_by` y `updated_by` son FK a `Gardener`, asignadas por la aplicación mediante la sesión autenticada. El jardinero debe pertenecer al árbol del registro y tener permiso para realizar la acción.
+- Al completar la creación de esas entidades, ambas FK apuntan al jardinero que las incorporó y se inicializan sus fechas. La creación de `Tree` asigna esas FK después de registrar a su jardinero propietario, dentro de la misma transacción.
+- `created_by` y `created_at` conservan su asignación durante las ediciones. `updated_by` y `updated_at` cambian juntos únicamente ante modificaciones reales; los guardados sin cambios conservan ambos valores.
+- En las biografías y archivos, `created_at` registra su incorporación al sitio y `updated_at` su última modificación real. La bitácora identifica al jardinero responsable y al elemento afectado mediante su tipo y UUID.
+- Las modificaciones de los contenidos de una persona actualizan también `Person.updated_by` y `Person.updated_at`, junto con las fechas del contenido cuando corresponda. La autoría del texto se identifica mediante `Biographer`.
+- `Tree.updated_by` acompaña a `Tree.updated_at`: refleja la última modificación del árbol, sus contenidos o sus participaciones. Actualizar esos resúmenes forma parte de la acción original.
+- Editar un `Biographer` o `Place` actualiza su propia atribución y la del árbol. Las personas que los referencian conservan sus propios responsables y fechas; las biografías conservan sus fechas.
+- Las FK de atribución admiten `NULL` y utilizan `SET_NULL` al eliminar la participación del jardinero; los registros y sus actividades se conservan. `TreeActivity.gardener_name` mantiene el nombre histórico del responsable de cada acción.
+- El cambio, las fechas y los campos de atribución que correspondan, `Tree.updated_by`, `Tree.updated_at` y su actividad se guardan en la misma transacción. El mantenimiento de estos campos no genera actividades adicionales.
+
 ## 3. Diagrama del núcleo
 
 Todas las relaciones entre `Tree` y `User` se representan mediante `Gardener`. La propiedad del árbol corresponde al rol `owner`.
@@ -63,6 +77,10 @@ erDiagram
     Tree ||--o{ Place : contiene
     Tree ||--o{ TreeActivity : registra
     TreeActivity }o--o| Gardener : gardener
+    Tree }o--o| Gardener : created_by
+    Tree }o--o| Gardener : updated_by
+    Biographer }o--o| Gardener : created_by
+    Biographer }o--o| Gardener : updated_by
     Person }o--o| Gardener : created_by
     Person }o--o| Gardener : updated_by
     Place }o--o| Gardener : created_by
@@ -88,6 +106,10 @@ erDiagram
 | `Tree` → `Place` | Un árbol contiene cero o muchos lugares. Cada registro de lugar pertenece a un solo árbol. |
 | `Tree` → `TreeActivity` | Un árbol tiene cero o muchas actividades. Cada actividad pertenece a un solo árbol. |
 | `TreeActivity` → `Gardener`, por `gardener` | Cada actividad tiene un jardinero al registrarse; la referencia puede quedar vacía si después se elimina su participación. Un jardinero puede realizar muchas actividades. |
+| `Tree` → `Gardener`, por `created_by` | Cada registro identifica al jardinero que lo creó; la referencia puede quedar vacía al retirar su participación. Un jardinero puede crear muchos registros. |
+| `Tree` → `Gardener`, por `updated_by` | Identifica al último jardinero que modificó el árbol, su contenido o sus participaciones; la referencia puede quedar vacía al retirar su participación. Un jardinero puede figurar en muchos registros. |
+| `Biographer` → `Gardener`, por `created_by` | Cada registro identifica al jardinero que lo registró; la referencia puede quedar vacía al retirar su participación. Un jardinero puede crear muchos registros. |
+| `Biographer` → `Gardener`, por `updated_by` | Identifica al último jardinero que modificó sus datos; la referencia puede quedar vacía al retirar su participación. Un jardinero puede figurar en muchos registros. |
 | `Person` → `Gardener`, por `created_by` | Cada persona tiene un jardinero creador al registrarse; la referencia puede quedar vacía si después se elimina su participación. Un jardinero puede crear muchas fichas. |
 | `Person` → `Gardener`, por `updated_by` | Cada persona identifica al último jardinero que modificó su ficha o contenidos; la referencia puede quedar vacía si después se elimina su participación. Un jardinero puede figurar en muchas fichas. |
 | `Place` → `Gardener`, por `created_by` | Cada lugar identifica al jardinero que lo registró; la referencia puede quedar vacía si después se elimina su participación. Un jardinero puede crear muchos lugares. |
@@ -137,7 +159,7 @@ Pendientes: confirmar esta base, si se accede por nombre de usuario o correo, y 
 
 ## 5. Tree — Árbol
 
-La entidad y los campos `picture`, `description`, `documentation`, `updated_at`, `visibility` y `status`, con las funciones descritas a continuación, están acordados. Los tamaños y los detalles técnicos de implementación son una propuesta.
+La entidad y los campos `picture`, `description`, `documentation`, `created_by`, `updated_by`, `updated_at`, `visibility` y `status`, con las funciones descritas a continuación, están acordados. Los tamaños y los detalles técnicos de implementación son una propuesta.
 
 Un árbol puede representar una familia, varias familias o una comunidad completa. No necesita tener una única persona raíz permanente.
 
@@ -151,13 +173,16 @@ Un árbol puede representar una familia, varias familias o una comunidad complet
 | `visibility` | `CharField(7)` / `varchar(7)` | Obligatorio; valor predeterminado pendiente de definir. | Acceso a la consulta: `public` para cualquiera y `private` para usuarios con un registro `Gardener` en este árbol. |
 | `status` | `CharField(8)` / `varchar(8)` | Obligatorio; valor inicial propuesto: `active`. | Estado del árbol: `active` permite editar según los permisos; `archived` conserva la consulta y suspende las ediciones del contenido. |
 | `slug` | `SlugField(200)` / `varchar(200)` | Obligatorio, único en el sitio. | Segmento legible de su dirección web. |
+| `created_by` | FK a `Gardener` / `uuid` | Asignado tras crear al jardinero propietario; admite `NULL`. | Jardinero que creó el árbol; columna `created_by_id`. Usa `SET_NULL` si después se elimina su participación. |
+| `updated_by` | FK a `Gardener` / `uuid` | Inicializado al completar la creación y actualizado por la aplicación; admite `NULL`. | Jardinero que realizó la última modificación del árbol, sus contenidos o sus participaciones; columna `updated_by_id`. Usa `SET_NULL` si después se elimina su participación. |
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento de creación. |
-| `updated_at` | `DateTimeField` / `timestamptz` | Inicializado al crear y actualizado por la aplicación. | Última modificación del árbol, su contenido o sus participaciones, incluyendo personas, relaciones, biografías y sus autores, lugares, imágenes, audios, videos, documentos e historias. |
+| `updated_at` | `DateTimeField` / `timestamptz` | Inicializado al crear y actualizado por la aplicación. | Última modificación del árbol, su contenido o sus participaciones, incluyendo personas, relaciones, biografías y sus autores, lugares, imágenes, audios, videos, documentos e historias. Se actualiza junto con `updated_by`. |
 
 ### Reglas
 
 - El propietario se representa mediante `Gardener.role = owner`.
-- Crear un árbol incluye crear la membresía `owner` de su creador en la misma operación atómica.
+- La creación se realiza en una misma transacción: primero se registra el árbol con sus FK de atribución en `NULL`, después se crea su `Gardener` con rol `owner` y finalmente se asignan `created_by` y `updated_by` a ese jardinero.
+- Ambas referencias de atribución deben pertenecer al propio árbol y son asignadas por la aplicación. La propiedad y los permisos se determinan mediante `Gardener.role`.
 - Dos árboles pueden tener el mismo nombre. Si se adopta el `slug` propuesto, sus slugs sí deben diferenciarse.
 - `visibility = public`: cualquiera puede consultar el árbol, incluso sin iniciar sesión y sin un registro `Gardener`.
 - `visibility = private`: solo pueden consultarlo los usuarios con un registro `Gardener` en ese árbol, con rol `owner`, `editor` o `reader`.
@@ -173,8 +198,8 @@ Un árbol puede representar una familia, varias familias o una comunidad complet
 - `status = archived`: el contenido se conserva para consulta y se suspenden sus ediciones. El `owner` puede reactivar el árbol cambiando su estado a `active`.
 - `status` y `visibility` son independientes: archivar conserva la visibilidad del árbol, tanto pública como privada.
 - Cambiar `status` corresponde al `owner` y conserva los registros `Gardener` existentes.
-- Las operaciones que creen, modifiquen o eliminen datos del árbol, su contenido o sus participaciones deben actualizar `Tree.updated_at`. Cambiar registros relacionados requiere que la aplicación actualice explícitamente esta fecha.
-- La modificación, su entrada en `TreeActivity` y la actualización de `Tree.updated_at` se guardan en la misma transacción.
+- Las operaciones que creen, modifiquen o eliminen datos del árbol, su contenido o sus participaciones deben actualizar `Tree.updated_by` y `Tree.updated_at`. Cambiar registros relacionados requiere que la aplicación actualice explícitamente ambos campos con el jardinero responsable y la fecha de la acción.
+- La modificación, su entrada en `TreeActivity` y la actualización de `Tree.updated_by` y `Tree.updated_at` se guardan en la misma transacción. `created_by` y `created_at` conservan su asignación durante las ediciones.
 
 ## 6. Gardener
 
@@ -293,10 +318,10 @@ Los retratos pueden generarse a partir de la misma fotografía o de fotografías
 - `created_by` conserva su asignación durante las ediciones. `updated_by` identifica al jardinero que realizó la última modificación real y se actualiza junto con `Person.updated_at`.
 - La asignación de ambas FK exige que el jardinero pertenezca al mismo árbol que la persona. La aplicación comprueba esta condición, el permiso de edición y `Tree.status = active` al realizar la acción.
 - La actualización incluye cambios en los campos de `Person`, sus parentescos y retratos, además de la creación, modificación o eliminación de registros `PersonBiography`, `PersonPicture`, `PersonAudio`, `PersonVideo` y `PersonDocument` asociados a ella.
-- Las operaciones sobre contenidos relacionados requieren actualizar explícitamente `Person.updated_by` y `Person.updated_at`; sus propias fechas de modificación se conservan según las reglas de cada modelo.
-- Editar un `Biographer` o un `Place` compartido genera su propia actividad y actualiza `Tree.updated_at`. La atribución y fecha de última modificación de las personas que lo referencian se conservan.
+- Las operaciones sobre contenidos relacionados actualizan las fechas del propio registro afectado y requieren actualizar explícitamente `Person.updated_by` y `Person.updated_at`. La bitácora identifica al responsable de cada operación sobre el contenido.
+- Editar un `Biographer` o un `Place` compartido genera su propia actividad y actualiza su atribución y fechas, además de `Tree.updated_by` y `Tree.updated_at`. La atribución y fecha de última modificación de las personas que lo referencian se conservan.
 - Los guardados sin cambios reales conservan `updated_by` y `Person.updated_at`.
-- El cambio, la atribución editorial, las fechas de actualización de la persona y del árbol, y su entrada en `TreeActivity` se guardan en la misma transacción. El mantenimiento de estos campos no genera actividades adicionales.
+- El cambio, la atribución editorial de los registros afectados, `Person.updated_by`, `Person.updated_at`, `Tree.updated_by`, `Tree.updated_at` y su entrada en `TreeActivity` se guardan en la misma transacción. El mantenimiento de estos campos no genera actividades adicionales.
 - Eliminar una participación `Gardener` deja en `NULL` las referencias `created_by` y `updated_by` que apuntaban a ella mediante `SET_NULL`; las personas y sus actividades se conservan. `TreeActivity.gardener_name` mantiene el nombre histórico del responsable de cada acción.
 - Estos campos identifican a quienes registran y mantienen la ficha; la autoría de los textos se representa mediante `Biographer`.
 
@@ -328,7 +353,7 @@ El nombre, los campos y las relaciones están acordados. Se propone usar UUID co
 | `biographer` | FK a `Biographer` / `uuid` | Opcional; admite `NULL`. | Autor registrado del texto; columna `biographer_id`. Puede quedar vacío si se desconoce. El comportamiento al eliminar el autor queda pendiente de definir. |
 | `is_autobiography` | `BooleanField` / `boolean` | Valor inicial propuesto: `False`. | Marca explícita de que el texto es una autobiografía. |
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento en que se agregó el texto al sitio. |
-| `updated_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now=True`. | Última modificación del texto, su autor o su clasificación mediante el guardado ordinario del modelo. |
+| `updated_at` | `DateTimeField` / `timestamptz` | Inicializado al crear y actualizado por la aplicación. | Última modificación real del texto, su biógrafo o su clasificación. |
 
 ### Reglas de biografías
 
@@ -340,7 +365,7 @@ El nombre, los campos y las relaciones están acordados. Se propone usar UUID co
 - La consulta respeta `Tree.visibility`; crear, modificar o eliminar textos requiere el rol correspondiente y `Tree.status = active`.
 - Agregar, modificar o eliminar una biografía se registra en `TreeActivity` como una actualización de su persona. `changes` identifica la biografía y los datos afectados.
 - El autor del texto y el jardinero que lo incorpora pueden ser personas distintas; la actividad identifica al jardinero responsable.
-- Crear, modificar o eliminar una biografía actualiza `Person.updated_by`, `Person.updated_at` y `Tree.updated_at` junto con su actividad, en la misma transacción.
+- Las biografías conservan sus fechas y sus responsables se consultan en `TreeActivity`. Crear, modificar o eliminar una biografía actualiza también `Person.updated_by`, `Person.updated_at`, `Tree.updated_by` y `Tree.updated_at` junto con su actividad, en la misma transacción.
 - Se propone mostrar los textos por `created_at` descendente. Esta fecha representa su incorporación al sitio; editar un texto conserva su orden de incorporación.
 
 ## 9. Biographer
@@ -355,6 +380,10 @@ El nombre, los campos y la pertenencia al árbol están acordados. Se propone us
 | `tree` | FK a `Tree` / `uuid` | Obligatorio. | Árbol al que pertenece el registro de autor; columna `tree_id`. Su comportamiento de borrado queda pendiente junto con las reglas de eliminación. |
 | `name` | `CharField(200)` / `varchar(200)` | Obligatorio; sin unicidad por nombre. | Nombre del autor, institución o atribución colectiva. |
 | `details` | `TextField` / `text` | Opcional; admite varias líneas. | Nacionalidad, años en que vivió, ocupación, relación con la persona biografiada, contexto y enlaces para conocerlo mejor. |
+| `created_by` | FK a `Gardener` / `uuid` | Asignado por la aplicación al crear; admite `NULL`. | Jardinero que incorporó el registro al sitio; columna `created_by_id`. Usa `SET_NULL` si después se elimina su participación. |
+| `updated_by` | FK a `Gardener` / `uuid` | Inicializado al crear y actualizado por la aplicación; admite `NULL`. | Jardinero que realizó la última modificación real de este registro; columna `updated_by_id`. Usa `SET_NULL` si después se elimina su participación. |
+| `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento en que se registró al biógrafo en el sitio. |
+| `updated_at` | `DateTimeField` / `timestamptz` | Inicializado al crear y actualizado por la aplicación. | Fecha de la última modificación real de sus datos, actualizada junto con `updated_by`. |
 
 ### Reglas de autores
 
@@ -364,7 +393,7 @@ El nombre, los campos y la pertenencia al árbol están acordados. Se propone us
 - `Biographer` es independiente de `Person`, `User` y `Gardener`. Registrar un autor no crea una ficha genealógica, un nodo del árbol, una cuenta ni una participación.
 - La consulta respeta `Tree.visibility`. Administrar autores requiere rol `owner` o `editor` y `Tree.status = active`.
 - Crear, modificar o eliminar un autor se registra en `TreeActivity` con `target_type = biographer` y `target_id` igual al UUID del autor. Una edición del autor compartido produce una actividad sobre ese autor.
-- Los cambios del autor, su actividad y la actualización de `Tree.updated_at` se guardan en la misma transacción.
+- Los cambios del autor, su propia atribución y fechas, su actividad, `Tree.updated_by` y `Tree.updated_at` se guardan en la misma transacción. La creación y edición siguen las reglas comunes de atribución editorial.
 - La eliminación de autores y el tratamiento de las biografías que los referencian quedan pendientes de definir.
 
 ## 10. PersonPicture
@@ -380,15 +409,15 @@ El nombre y los campos están acordados. Se propone usar UUID como PK, conforme 
 | `picture` | `ImageField` / `varchar(100)` | Obligatorio. | Referencia a la imagen optimizada para la web, almacenada en R2. |
 | `caption` | `TextField` / `text` | Opcional; admite varias líneas. | Descripción libre: contexto, personas que aparecen, fecha aproximada, procedencia y créditos. |
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento en que se agregó el registro a la galería. |
-| `updated_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now=True`. | Última modificación de la imagen o su descripción mediante el guardado ordinario del modelo. |
+| `updated_at` | `DateTimeField` / `timestamptz` | Inicializado al crear y actualizado por la aplicación. | Última modificación real de la imagen o su descripción. |
 
 ### Reglas de galería
 
 - Las imágenes se muestran por `created_at` descendente: primero las agregadas más recientemente.
 - `created_at` representa la incorporación al sitio; la fecha en que se tomó la fotografía puede describirse en `caption`.
-- Modificar una imagen o su descripción actualiza `updated_at` y conserva su orden de incorporación.
+- Modificar una imagen o su descripción actualiza `updated_at` ante cambios reales y conserva su orden de incorporación.
 - La pertenencia al árbol y los permisos se obtienen mediante `person.tree`; la imagen respeta la visibilidad y los roles de ese árbol.
-- Agregar, modificar o eliminar una imagen actualiza `Person.updated_by`, `Person.updated_at` y `Tree.updated_at`, junto con su actividad, en la misma transacción.
+- Las imágenes conservan sus fechas y sus responsables se consultan en `TreeActivity`. Agregar, modificar o eliminar una imagen actualiza `Person.updated_by`, `Person.updated_at`, `Tree.updated_by` y `Tree.updated_at`, junto con su actividad, en la misma transacción.
 - La información descriptiva se escribe en `caption`. La autoría de las fotografías y sus fuentes quedan pendientes de un diseño específico; las actividades de edición se registran en `TreeActivity`.
 
 ### Procesamiento y almacenamiento de imágenes de personas
@@ -411,7 +440,7 @@ El nombre y los campos están acordados. Se propone usar UUID como PK, conforme 
 | `file` | `FileField` / `varchar(100)` | Obligatorio. | Referencia al archivo de audio almacenado en R2. |
 | `caption` | `TextField` / `text` | Opcional; admite varias líneas. | Contexto de la grabación, participantes, fecha aproximada o procedencia. |
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento en que se agregó el audio al sitio. |
-| `updated_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now=True`. | Última modificación del archivo o su descripción mediante el guardado ordinario del modelo. |
+| `updated_at` | `DateTimeField` / `timestamptz` | Inicializado al crear y actualizado por la aplicación. | Última modificación real del archivo o su descripción. |
 
 ## 12. PersonVideo
 
@@ -426,7 +455,7 @@ El nombre y los campos están acordados. Se propone usar UUID como PK, conforme 
 | `file` | `FileField` / `varchar(100)` | Obligatorio. | Referencia al archivo de video almacenado en R2. |
 | `caption` | `TextField` / `text` | Opcional; admite varias líneas. | Contexto del video, personas que aparecen, fecha aproximada o procedencia. |
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento en que se agregó el video al sitio. |
-| `updated_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now=True`. | Última modificación del archivo o su descripción mediante el guardado ordinario del modelo. |
+| `updated_at` | `DateTimeField` / `timestamptz` | Inicializado al crear y actualizado por la aplicación. | Última modificación real del archivo o su descripción. |
 
 ## 13. PersonDocument
 
@@ -441,7 +470,7 @@ El nombre y los campos están acordados. Se propone usar UUID como PK, conforme 
 | `file` | `FileField` / `varchar(100)` | Obligatorio. | Referencia al documento PDF almacenado en R2. |
 | `description` | `TextField` / `text` | Opcional; admite varias líneas. | Explicación del contenido, contexto, fecha aproximada o procedencia del documento. |
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento en que se agregó el documento al sitio. |
-| `updated_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now=True`. | Última modificación del archivo o su descripción mediante el guardado ordinario del modelo. |
+| `updated_at` | `DateTimeField` / `timestamptz` | Inicializado al crear y actualizado por la aplicación. | Última modificación real del archivo o su descripción. |
 
 ### Reglas comunes de audio, video y documentos
 
@@ -449,9 +478,9 @@ El nombre y los campos están acordados. Se propone usar UUID como PK, conforme 
 - Los archivos se almacenan en R2; PostgreSQL conserva sus referencias y los datos descriptivos.
 - Cada conjunto se muestra por `created_at` descendente: primero los archivos agregados más recientemente.
 - `created_at` representa la incorporación al sitio; la fecha del material puede describirse en `caption` o `description`.
-- Modificar un archivo o su descripción actualiza `updated_at` y conserva su orden de incorporación.
+- Cada archivo conserva sus fechas y sus responsables se consultan en `TreeActivity`. Modificarlo o editar su descripción actualiza `updated_at` ante cambios reales y conserva su orden de incorporación.
 - La consulta de los archivos respeta `Tree.visibility`. Su creación, modificación y eliminación requieren el rol correspondiente y `Tree.status = active`.
-- Agregar, modificar o eliminar un archivo se registra en `TreeActivity` como una actualización de su persona y actualiza `Person.updated_by`, `Person.updated_at` y `Tree.updated_at` en la misma transacción.
+- Agregar, modificar o eliminar un archivo se registra en `TreeActivity` como una actualización de su persona. La operación actualiza las fechas del contenido cuando corresponda, además de `Person.updated_by`, `Person.updated_at`, `Tree.updated_by` y `Tree.updated_at`, en la misma transacción.
 - Los límites de cantidad por persona y tamaño por archivo quedan pendientes de definir para cada tipo. La validación y una eventual conversión automática de formatos se definirán al implementar las cargas.
 
 ## 14. Place — Lugar
@@ -491,7 +520,7 @@ El nombre, los diez campos y la pertenencia al árbol están acordados. Se propo
 - Al crear el registro, ambos campos apuntan al mismo jardinero. `created_by` conserva su asignación durante las ediciones; `updated_by` y `updated_at` cambian únicamente ante modificaciones reales.
 - Eliminar una participación `Gardener` deja en `NULL` las referencias de atribución que apuntaban a ella mediante `SET_NULL`; el lugar y sus actividades se conservan.
 - Crear, modificar o eliminar un lugar genera una actividad con `target_type = place`, `target_id` igual al UUID del lugar y `target_label` igual a su nombre al registrar la acción.
-- El cambio, sus campos de atribución y actualización, la actividad y `Tree.updated_at` se guardan en la misma transacción. Los guardados sin cambios reales conservan la atribución y la fecha de última modificación.
+- El cambio, sus campos de atribución y actualización, la actividad, `Tree.updated_by` y `Tree.updated_at` se guardan en la misma transacción. Los guardados sin cambios reales conservan la atribución y la fecha de última modificación.
 - Editar un lugar tiene como objetivo el propio `Place`; las personas que lo utilizan conservan sus campos de atribución y fechas de actualización.
 
 ## 15. TreeActivity
@@ -527,9 +556,9 @@ El nombre, los campos y las reglas están acordados. Los tamaños de texto son u
 
 `gardener` identifica a quien realiza la acción. El objetivo puede ser otra participación: por ejemplo, el jardinero de Jorge cambia el rol del jardinero de Lucía.
 
-Los cambios de `Tree.picture` tienen como objetivo el árbol. Agregar, modificar o eliminar un registro `PersonPicture`, `PersonAudio`, `PersonVideo` o `PersonDocument` tiene como objetivo su persona y se registra como `updated`; `changes` identifica el tipo de archivo, su registro y los datos afectados.
+Los cambios de `Tree.picture` tienen como objetivo el árbol. Agregar, modificar o eliminar un registro `PersonPicture`, `PersonAudio`, `PersonVideo` o `PersonDocument` tiene como objetivo su persona y se registra como `updated`; `changes` identifica el tipo de elemento, su UUID, la operación sobre él y los datos afectados.
 
-Agregar, modificar o eliminar un registro `PersonBiography` tiene como objetivo su persona y se registra como `updated`; `changes` identifica la biografía y los datos afectados. Los cambios de `Biographer` o `Place` tienen como objetivo el propio autor o lugar, con `action = created`, `updated` o `deleted` según la operación y `target_label` igual a su nombre al registrarla.
+Agregar, modificar o eliminar un registro `PersonBiography` tiene como objetivo su persona y se registra como `updated`; `changes` identifica el tipo de elemento, su UUID, la operación sobre la biografía y los datos afectados. Los cambios de `Biographer` o `Place` tienen como objetivo el propio autor o lugar, con `action = created`, `updated` o `deleted` según la operación y `target_label` igual a su nombre al registrarla.
 
 ### 15.3. Estructura de changes
 
@@ -552,8 +581,8 @@ Cada dato afectado contiene sus valores `before` y `after`:
 
 - Las modificaciones incluyen únicamente los datos que realmente cambiaron.
 - Las creaciones y eliminaciones incluyen los datos relevantes para describir el registro.
-- Los detalles de archivos permiten identificar qué imagen, audio, video o documento se agregó, modificó o eliminó y los datos afectados.
-- Los detalles de biografías permiten identificar el texto agregado, modificado o eliminado y los cambios de contenido, autor o clasificación autobiográfica.
+- Para cada imagen, audio, video o documento afectado, `changes` identifica el modelo, el UUID del registro, la operación (`created`, `updated` o `deleted`) y los datos afectados. El jardinero responsable y su nombre histórico se obtienen de la propia actividad.
+- Para cada biografía afectada, `changes` identifica `PersonBiography`, su UUID, la operación (`created`, `updated` o `deleted`) y los cambios de contenido, biógrafo o clasificación autobiográfica. La actividad conserva al jardinero responsable aunque después existan otras modificaciones de la persona.
 
 ### 15.4. Reglas de registro e integridad
 
@@ -561,9 +590,9 @@ Cada dato afectado contiene sus valores `before` y `after`:
 - El jardinero y el objetivo corresponden al mismo árbol. Cuando `target_type = tree`, `target_id` coincide con `tree.id`.
 - La existencia, el tipo y la pertenencia del objetivo se validan en la aplicación; `target_id` no tiene una FK que los compruebe. Para eliminaciones, la comprobación se realiza antes de borrar el registro.
 - Una acción significativa produce una actividad. Modificar varios campos en un mismo guardado genera una entrada con todos esos cambios.
-- Los guardados sin cambios reales y las actualizaciones puramente técnicas no generan actividades adicionales. Actualizar `Person.updated_by`, `Person.updated_at`, `Place.updated_by`, `Place.updated_at` o `Tree.updated_at` como parte de una acción no produce otra entrada.
+- Los guardados sin cambios reales y las actualizaciones puramente técnicas no generan actividades adicionales. El mantenimiento de los campos de atribución y fechas de los registros afectados, incluidos los resúmenes de `Person` y `Tree`, forma parte de la acción original.
 - `gardener_name` y `target_label` se capturan al registrar la actividad y conservan su contenido aunque después cambien los nombres de los registros relacionados.
-- La modificación, su actividad y la actualización de `Tree.updated_at` se guardan en una misma transacción. Las acciones que modifican una persona o sus contenidos incluyen también `Person.updated_by` y `Person.updated_at`; las de lugares incluyen `Place.updated_by` y `Place.updated_at` cuando corresponda.
+- La modificación, su actividad, las fechas de los registros afectados y sus campos de atribución cuando correspondan, `Tree.updated_by` y `Tree.updated_at` se guardan en una misma transacción. Las acciones que modifican una persona o sus contenidos incluyen también `Person.updated_by` y `Person.updated_at`; las de biógrafos o lugares actualizan su propia atribución y fechas cuando corresponda.
 - La edición del contenido respeta `Tree.status`. Las acciones autorizadas de archivar y reactivar también se registran.
 - Eliminar una persona, un autor de biografías, un lugar o retirar a un jardinero conserva las actividades, sus identificadores de objetivo y sus nombres históricos. La FK `gardener` puede quedar en `NULL`.
 
@@ -618,6 +647,6 @@ Los comportamientos `CASCADE` y `SET_NULL` descritos corresponden a `on_delete` 
 - [Tecnologías del proyecto](tools-for-the-project.md): PostgreSQL, Django y almacenamiento R2.
 - [Reglas del árbol visual](reglas-arbol-v2.md): distribución e interacción de la vista genealógica.
 - [Campos de Django](https://docs.djangoproject.com/en/5.2/ref/models/fields/): tipos, opciones y referencias a archivos.
-- [Transacciones de Django](https://docs.djangoproject.com/en/5.2/topics/db/transactions/): guardado conjunto de cambios, actividades, atribución editorial y fechas de actualización de la persona y del árbol.
+- [Transacciones de Django](https://docs.djangoproject.com/en/5.2/topics/db/transactions/): guardado conjunto de cambios, actividades, atribución editorial y fechas de los registros afectados y del árbol.
 
 Las referencias a Django 5.2 documentan el comportamiento consultado; no fijan la versión del proyecto. Este documento no modifica `models.py` ni constituye una migración ejecutada.
