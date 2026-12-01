@@ -234,9 +234,11 @@ Los lugares de nacimiento y fallecimiento son independientes y pueden referirse 
 | --- | --- | --- | --- |
 | `interesting_facts` | `TextField` / `text` | Opcional. | Datos o hechos de interés. |
 | `anecdotes` | `TextField` / `text` | Opcional. | Anécdotas relacionadas con la persona. |
-| `see_more_at` | `TextField` / `text` | Opcional. | Referencias, enlaces o lugares donde investigar más. Actualmente es texto libre, no una entidad de fuentes. |
+| `sources` | `TextField` / `text` | Opcional; admite varias líneas. | Fuentes de la información registrada sobre la persona: documentos, libros, testimonios orales, archivos familiares, referencias y enlaces. |
 
 Las biografías y autobiografías se almacenan en `PersonBiography`. Una persona puede tener varios textos, con autores y perspectivas diferentes.
+
+`sources` permite documentar libremente la procedencia de la información de la ficha. Cuando sea posible, se indica qué dato respalda cada fuente. Su captura es opcional y cada árbol decide su nivel de rigurosidad.
 
 ### 7.3. Retratos
 
@@ -598,7 +600,7 @@ Los comportamientos `CASCADE` y `SET_NULL` descritos corresponden a `on_delete` 
 
 | Tema | Qué falta decidir |
 | --- | --- |
-| Nombres | Nombres definitivos de `User`, `Tree`, `Person`, `Locality` y los atributos pendientes. `Gardener`, `PersonBiography`, `Biographer`, `PersonPicture`, `PersonAudio`, `PersonVideo`, `PersonDocument`, `TreeActivity` con sus campos, `picture`, `description`, `documentation`, `created_by`, `updated_by`, `updated_at`, `visibility`, `status`, `place_of_birth`, `place_of_death`, `portrait` y `tree_portrait` están acordados. |
+| Nombres | Nombres definitivos de `User`, `Tree`, `Person`, `Locality` y los atributos pendientes. `Gardener`, `PersonBiography`, `Biographer`, `PersonPicture`, `PersonAudio`, `PersonVideo`, `PersonDocument`, `TreeActivity` con sus campos, `picture`, `description`, `documentation`, `created_by`, `updated_by`, `updated_at`, `visibility`, `status`, `place_of_birth`, `place_of_death`, `sources`, `portrait` y `tree_portrait` están acordados. |
 | Autenticación | Base de `User`, identificador de acceso y requisitos del correo. |
 | Visibilidad | Valor predeterminado de `Tree.visibility` al crear un árbol. |
 | Propiedad | Uno o varios `owner`; flujo para transferir propiedad y eliminar cuentas. |
