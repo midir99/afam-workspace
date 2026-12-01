@@ -10,7 +10,9 @@ Este documento describe el diseño vigente para admitir varios árboles y colabo
 
 `Gardener` es el nombre acordado para la participación de un usuario en un árbol. `Tree.visibility` determina si el árbol es `public` o `private`; `Tree.status`, si está `active` o `archived`. `Tree.picture` identifica visualmente el árbol en los listados. `Tree.description` presenta el árbol en los listados y `Tree.documentation` contiene su documentación extensa. `Tree.updated_at` registra la última modificación del árbol o de su contenido. `Person.place_of_birth` y `Person.place_of_death` identifican las localidades de nacimiento y fallecimiento. `Person.portrait` y `Person.tree_portrait` contienen los retratos para resultados de búsqueda y nodos del árbol. `PersonPicture` contiene las imágenes de la galería; `PersonAudio`, `PersonVideo` y `PersonDocument` contienen los audios, videos y documentos de la persona. Los demás nombres en inglés siguen sujetos a revisión.
 
-`TreeActivity` registra las acciones realizadas sobre el árbol, sus personas y sus jardineros, con el autor, el objetivo y los valores que cambiaron.
+`PersonBiography` contiene las biografías y autobiografías de una persona. `Biographer` permite compartir los datos de un autor entre varias biografías del mismo árbol; `PersonBiography.is_autobiography` identifica explícitamente los textos autobiográficos.
+
+`TreeActivity` registra las acciones realizadas sobre el árbol, sus personas, sus jardineros y sus autores de biografías, con el jardinero responsable, el objetivo y los valores que cambiaron.
 
 Los detalles técnicos propuestos y las decisiones pendientes se indican expresamente. [models.py](models.py) sirve como referencia de implementación; este documento define el diseño y no implica que todos sus campos estén implementados.
 
@@ -21,6 +23,8 @@ Los detalles técnicos propuestos y las decisiones pendientes se indican expresa
 | `Gardener` | Participación de un usuario en un árbol y su rol. | Nombre, relación y roles acordados; detalles técnicos propuestos. |
 | `TreeActivity` | Bitácora de acciones realizadas dentro de un árbol. | Nombre, campos y reglas acordados; conservación al eliminar el árbol completo pendiente de definir. |
 | `Person` — Persona | Individuo documentado dentro de un árbol. | Pertenece a un solo árbol; tiene vínculos familiares con personas de ese árbol. |
+| `PersonBiography` | Biografía o autobiografía de una persona. | Nombre, campos y relaciones acordados; orden de presentación y detalles técnicos propuestos. |
+| `Biographer` | Autor compartido por biografías de un mismo árbol. | Nombre, campos y pertenencia al árbol acordados; reglas de eliminación pendientes de definir. |
 | `PersonPicture` | Imagen de la galería de una persona. | Nombre, campos y orden de presentación acordados; detalles técnicos propuestos. |
 | `PersonAudio` | Grabación de audio relacionada con una persona. | Nombre, campos y orden de presentación acordados; límites pendientes de definir. |
 | `PersonVideo` | Video relacionado con una persona. | Nombre, campos y orden de presentación acordados; límites pendientes de definir. |
@@ -51,8 +55,11 @@ erDiagram
     User ||--o{ Gardener : participa
     Tree ||--|{ Gardener : tiene
     Tree ||--o{ Person : contiene
+    Tree ||--o{ Biographer : contiene
     Tree ||--o{ TreeActivity : registra
     TreeActivity }o--o| Gardener : gardener
+    Person ||--o{ PersonBiography : tiene
+    PersonBiography }o--o| Biographer : biographer
     Person ||--o{ PersonPicture : tiene
     Person ||--o{ PersonAudio : tiene
     Person ||--o{ PersonVideo : tiene
@@ -68,8 +75,11 @@ erDiagram
 | `User` ↔ `Tree` | Muchos a muchos mediante `Gardener`. Un usuario puede participar en varios árboles con roles diferentes. |
 | `Tree` → `Gardener` | Un árbol válido tiene al menos un participante con rol `owner`; puede tener más participantes. Esa condición requiere validación adicional a las FK. |
 | `Tree` → `Person` | Un árbol contiene cero o muchas personas. Cada persona pertenece a un solo árbol. |
+| `Tree` → `Biographer` | Un árbol contiene cero o muchos autores de biografías. Cada registro de autor pertenece a un solo árbol. |
 | `Tree` → `TreeActivity` | Un árbol tiene cero o muchas actividades. Cada actividad pertenece a un solo árbol. |
 | `TreeActivity` → `Gardener`, por `gardener` | Cada actividad tiene un jardinero al registrarse; la referencia puede quedar vacía si después se elimina su participación. Un jardinero puede realizar muchas actividades. |
+| `Person` → `PersonBiography` | Una persona tiene cero o muchas biografías. Cada biografía trata sobre una sola persona. |
+| `PersonBiography` → `Biographer`, por `biographer` | Cada biografía tiene cero o un autor registrado. Un autor puede estar relacionado con cero o muchas biografías del mismo árbol. |
 | `Person` → `PersonPicture` | Una persona tiene cero o muchas imágenes de galería. Cada imagen pertenece a una sola persona. |
 | `Person` → `PersonAudio` | Una persona tiene cero o muchos audios. Cada audio pertenece a una sola persona; la cantidad máxima queda pendiente de definir. |
 | `Person` → `PersonVideo` | Una persona tiene cero o muchos videos. Cada video pertenece a una sola persona; la cantidad máxima queda pendiente de definir. |
@@ -128,7 +138,7 @@ Un árbol puede representar una familia, varias familias o una comunidad complet
 | `status` | `CharField(8)` / `varchar(8)` | Obligatorio; valor inicial propuesto: `active`. | Estado del árbol: `active` permite editar según los permisos; `archived` conserva la consulta y suspende las ediciones del contenido. |
 | `slug` | `SlugField(200)` / `varchar(200)` | Obligatorio, único en el sitio. | Segmento legible de su dirección web. |
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento de creación. |
-| `updated_at` | `DateTimeField` / `timestamptz` | Inicializado al crear y actualizado por la aplicación. | Última modificación del árbol, su contenido o sus participaciones, incluyendo personas, relaciones, imágenes, audios, videos, documentos e historias. |
+| `updated_at` | `DateTimeField` / `timestamptz` | Inicializado al crear y actualizado por la aplicación. | Última modificación del árbol, su contenido o sus participaciones, incluyendo personas, relaciones, biografías y sus autores, imágenes, audios, videos, documentos e historias. |
 
 ### Reglas
 
@@ -171,8 +181,9 @@ El nombre, las referencias y los roles están acordados. PK, tamaños, timestamp
 
 | Acción | `owner` | `editor` | `reader` |
 | --- | --- | --- | --- |
-| Consultar personas e historias | Sí | Sí | Sí |
+| Consultar personas, historias, biografías y sus autores | Sí | Sí | Sí |
 | Crear, modificar y borrar personas, relaciones, historias y archivos adjuntos | Sí | Sí | No |
+| Crear, modificar y borrar biografías y sus autores | Sí | Sí | No |
 | Cambiar nombre, imagen representativa, descripción y visibilidad del árbol | Sí | No | No |
 | Administrar colaboradores y sus roles | Sí | No | No |
 | Eliminar el árbol completo | Sí | No | No |
@@ -215,11 +226,11 @@ Los lugares de nacimiento y fallecimiento son independientes y pueden referirse 
 
 | Campo | Tipo Django / PostgreSQL | Captura | Descripción |
 | --- | --- | --- | --- |
-| `biography` | `TextField` / `text` | Opcional. | Biografía de la persona. |
-| `autobiography` | `TextField` / `text` | Opcional. | Relato autobiográfico de la persona. |
 | `interesting_facts` | `TextField` / `text` | Opcional. | Datos o hechos de interés. |
 | `anecdotes` | `TextField` / `text` | Opcional. | Anécdotas relacionadas con la persona. |
 | `see_more_at` | `TextField` / `text` | Opcional. | Referencias, enlaces o lugares donde investigar más. Actualmente es texto libre, no una entidad de fuentes. |
+
+Las biografías y autobiografías se almacenan en `PersonBiography`. Una persona puede tener varios textos, con autores y perspectivas diferentes.
 
 ### 7.3. Retratos
 
@@ -265,13 +276,66 @@ Los retratos pueden generarse a partir de la misma fotografía o de fotografías
 | Estado vital | Representación de persona viva, fallecida y estado desconocido. La ausencia de fecha de defunción no demuestra que esté viva. |
 | Slug | Confirmar el alcance de unicidad y si la dirección de la ficha utiliza slug o UUID. |
 | Procesamiento de imágenes | Dimensiones, formatos y ajustes de recorte para los retratos y las imágenes de galería. |
-| Autoría del contenido y revisiones | Atribución de relatos y documentos y eventual recuperación de versiones. Las actividades de edición se registran en `TreeActivity`. |
-| Historias y fuentes | Estructura de relatos independientes con autores, documentos y fuentes opcionales. |
+| Autoría de otros contenidos y revisiones | Atribución de relatos y documentos y eventual recuperación de versiones del contenido. Las actividades de edición se registran en `TreeActivity`. |
+| Historias y fuentes | Estructura de relatos distintos de las biografías y su relación con documentos y fuentes opcionales. |
 | Acceso inverso a hijos | Nombres de los accesores de Django para recorrer la descendencia. |
 
 Los nombres y tipos de las columnas para fechas incompletas y estado vital quedan pendientes.
 
-## 8. PersonPicture
+## 8. PersonBiography
+
+Representa un texto biográfico sobre una persona. `is_autobiography` permite identificar los textos escritos por la propia persona biografiada.
+
+El nombre, los campos y las relaciones están acordados. Se propone usar UUID como PK, conforme a la convención general.
+
+| Campo | Tipo Django / PostgreSQL | Captura o valor inicial | Descripción |
+| --- | --- | --- | --- |
+| `id` | `UUIDField` / `uuid`, PK | Automático: `uuid.uuid4`; no editable. | Identificador estable de la biografía. |
+| `person` | FK a `Person` / `uuid` | Obligatorio. | Persona sobre la que trata el texto; columna `person_id`. Se propone `CASCADE` al eliminar la persona mediante Django. |
+| `biography` | `TextField` / `text` | Obligatorio; admite varias líneas. | Contenido de la biografía o autobiografía. |
+| `biographer` | FK a `Biographer` / `uuid` | Opcional; admite `NULL`. | Autor registrado del texto; columna `biographer_id`. Puede quedar vacío si se desconoce. El comportamiento al eliminar el autor queda pendiente de definir. |
+| `is_autobiography` | `BooleanField` / `boolean` | Valor inicial propuesto: `False`. | Marca explícita de que el texto es una autobiografía. |
+| `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento en que se agregó el texto al sitio. |
+| `updated_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now=True`. | Última modificación del texto, su autor o su clasificación mediante el guardado ordinario del modelo. |
+
+### Reglas de biografías
+
+- Una persona puede tener varias biografías, incluso del mismo autor.
+- La pertenencia al árbol se obtiene mediante `person.tree`; la biografía no necesita una FK adicional a `Tree`.
+- Si existe `biographer`, su `tree` debe coincidir con `person.tree`. Esta condición requiere validación adicional a las FK.
+- `is_autobiography` se marca explícitamente; no se deduce comparando nombres. `Biographer.name` contiene la atribución escrita del autor.
+- Si se desconoce al autor, `biographer` puede quedar en `NULL`.
+- La consulta respeta `Tree.visibility`; crear, modificar o eliminar textos requiere el rol correspondiente y `Tree.status = active`.
+- Agregar, modificar o eliminar una biografía se registra en `TreeActivity` como una actualización de su persona. `changes` identifica la biografía y los datos afectados.
+- El autor del texto y el jardinero que lo incorpora pueden ser personas distintas; la actividad identifica al jardinero responsable.
+- Cada modificación actualiza `Tree.updated_at` junto con su actividad, en la misma transacción.
+- Se propone mostrar los textos por `created_at` descendente. Esta fecha representa su incorporación al sitio; editar un texto conserva su orden de incorporación.
+
+## 9. Biographer
+
+Representa la atribución de autoría compartida por biografías de un mismo árbol. Puede identificar a una persona, una institución o una atribución colectiva.
+
+El nombre, los campos y la pertenencia al árbol están acordados. Se propone usar UUID como PK; el tamaño del nombre es una propuesta técnica.
+
+| Campo | Tipo Django / PostgreSQL | Captura o valor inicial | Descripción |
+| --- | --- | --- | --- |
+| `id` | `UUIDField` / `uuid`, PK | Automático: `uuid.uuid4`; no editable. | Identificador estable del autor dentro del árbol. |
+| `tree` | FK a `Tree` / `uuid` | Obligatorio. | Árbol al que pertenece el registro de autor; columna `tree_id`. Su comportamiento de borrado queda pendiente junto con las reglas de eliminación. |
+| `name` | `CharField(200)` / `varchar(200)` | Obligatorio; sin unicidad por nombre. | Nombre del autor, institución o atribución colectiva. |
+| `details` | `TextField` / `text` | Opcional; admite varias líneas. | Nacionalidad, años en que vivió, ocupación, relación con la persona biografiada, contexto y enlaces para conocerlo mejor. |
+
+### Reglas de autores
+
+- Un autor puede estar relacionado con varias biografías del mismo árbol. Sus datos se mantienen en un solo registro y sus modificaciones se reflejan en todas esas biografías.
+- Cada árbol conserva su propia descripción del autor mediante registros independientes. Las biografías solo pueden utilizar autores de su propio árbol.
+- Los nombres no son únicos: pueden existir autores homónimos.
+- `Biographer` es independiente de `Person`, `User` y `Gardener`. Registrar un autor no crea una ficha genealógica, un nodo del árbol, una cuenta ni una participación.
+- La consulta respeta `Tree.visibility`. Administrar autores requiere rol `owner` o `editor` y `Tree.status = active`.
+- Crear, modificar o eliminar un autor se registra en `TreeActivity` con `target_type = biographer` y `target_id` igual al UUID del autor. Una edición del autor compartido produce una actividad sobre ese autor.
+- Los cambios del autor, su actividad y la actualización de `Tree.updated_at` se guardan en la misma transacción.
+- La eliminación de autores y el tratamiento de las biografías que los referencian quedan pendientes de definir.
+
+## 10. PersonPicture
 
 Representa una imagen de la galería de una persona. Cada persona puede adjuntar tantas imágenes como necesite; el conjunto de sus registros forma su galería.
 
@@ -301,7 +365,7 @@ El nombre y los campos están acordados. Se propone usar UUID como PK, conforme 
 - Los archivos recibidos se utilizan temporalmente para generar las versiones necesarias y se descartan una vez procesadas y guardadas correctamente.
 - La documentación del árbol y los enlaces a archivos externos se escriben en `Tree.documentation`.
 
-## 9. PersonAudio
+## 11. PersonAudio
 
 Representa una grabación de audio relacionada con una persona, como un testimonio o una entrevista. El formato acordado es M4A con audio AAC.
 
@@ -316,7 +380,7 @@ El nombre y los campos están acordados. Se propone usar UUID como PK, conforme 
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento en que se agregó el audio al sitio. |
 | `updated_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now=True`. | Última modificación del archivo o su descripción mediante el guardado ordinario del modelo. |
 
-## 10. PersonVideo
+## 12. PersonVideo
 
 Representa un video de la persona o relacionado con su historia. El formato acordado es MP4 con video H.264 y audio AAC cuando tenga sonido.
 
@@ -331,7 +395,7 @@ El nombre y los campos están acordados. Se propone usar UUID como PK, conforme 
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento en que se agregó el video al sitio. |
 | `updated_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now=True`. | Última modificación del archivo o su descripción mediante el guardado ordinario del modelo. |
 
-## 11. PersonDocument
+## 13. PersonDocument
 
 Representa un documento relacionado con una persona, como un acta, una carta o un registro histórico. El formato acordado es PDF.
 
@@ -357,11 +421,11 @@ El nombre y los campos están acordados. Se propone usar UUID como PK, conforme 
 - Agregar, modificar o eliminar un archivo se registra en `TreeActivity` como una actualización de su persona y actualiza `Tree.updated_at`.
 - Los límites de cantidad por persona y tamaño por archivo quedan pendientes de definir para cada tipo. La validación y una eventual conversión automática de formatos se definirán al implementar las cargas.
 
-## 12. Locality — Localidad
+## 14. Locality — Localidad
 
 Representa una localidad geográfica. Los códigos de referencia corresponden al catálogo geográfico del INEGI.
 
-### 12.1. Identidad geográfica
+### 14.1. Identidad geográfica
 
 | Campo | Tipo Django / PostgreSQL | Captura o valor inicial | Descripción |
 | --- | --- | --- | --- |
@@ -375,7 +439,7 @@ Representa una localidad geográfica. Los códigos de referencia corresponden al
 
 La restricción `unique_locality` hace única la combinación `(agee_code, agem_code, loc_code)`. Los códigos de municipio y localidad no son únicos por separado en todo el catálogo.
 
-### 12.2. Contenido histórico
+### 14.2. Contenido histórico
 
 | Campo | Tipo Django / PostgreSQL | Captura | Descripción |
 | --- | --- | --- | --- |
@@ -383,7 +447,7 @@ La restricción `unique_locality` hace única la combinación `(agee_code, agem_
 | `interesting_facts` | `TextField` / `text` | Opcional. | Datos o hechos de interés sobre la localidad. |
 | `see_more_at` | `TextField` / `text` | Opcional. | Referencias o lugares donde investigar más. |
 
-### 12.3. Fotografías
+### 14.3. Fotografías
 
 Todas son opcionales. Las imágenes usan `upload_to="pictures/localities/"`.
 
@@ -400,7 +464,7 @@ Todas son opcionales. Las imágenes usan `upload_to="pictures/localities/"`.
 | `picture_5` | `ImageField` / `varchar(100)` | Quinta fotografía de la galería. |
 | `picture_5_caption` | `CharField(100)` / `varchar(100)` | Descripción de la quinta fotografía. |
 
-### 12.4. Administración
+### 14.4. Administración
 
 | Campo | Tipo Django / PostgreSQL | Captura o valor inicial | Descripción |
 | --- | --- | --- | --- |
@@ -413,13 +477,13 @@ Todas son opcionales. Las imágenes usan `upload_to="pictures/localities/"`.
 
 Se propone compartir el catálogo geográfico entre árboles. Su historia, fotografías y demás contenido editorial necesitarían una pertenencia al árbol si queremos que cada autor conserve su propia versión. La ubicación de esos campos en entidades nuevas todavía no se ha decidido.
 
-## 13. TreeActivity
+## 15. TreeActivity
 
-Representa una acción significativa realizada dentro de un árbol sobre `Tree`, `Person` o `Gardener`. Los cambios de imágenes y archivos se atribuyen al árbol o a la persona correspondiente.
+Representa una acción significativa realizada dentro de un árbol sobre `Tree`, `Person`, `Gardener` o `Biographer`. Los cambios de imágenes y archivos se atribuyen al árbol o a la persona correspondiente; los cambios de biografías se atribuyen a su persona.
 
 El nombre, los campos y las reglas están acordados. Los tamaños de texto son una propuesta técnica. La conservación de la bitácora al eliminar un árbol completo queda pendiente de decidir.
 
-### 13.1. Campos
+### 15.1. Campos
 
 | Campo | Tipo Django / PostgreSQL | Captura o valor inicial | Descripción |
 | --- | --- | --- | --- |
@@ -428,25 +492,28 @@ El nombre, los campos y las reglas están acordados. Los tamaños de texto son u
 | `gardener` | FK a `Gardener` / `uuid` | Asignado al registrar la acción; admite `NULL`. | Jardinero que realizó la acción. Usa `SET_NULL` si después se elimina su participación, conservando la actividad. |
 | `gardener_name` | `TextField` / `text` | Obligatorio; capturado por la aplicación. | Nombre del jardinero al realizar la acción. Se conserva como dato histórico aunque cambie su nombre o deje el árbol. |
 | `action` | `CharField(10)` / `varchar(10)` | Obligatorio; sin valor predeterminado. | Acción: `created`, `updated` o `deleted`. |
-| `target_type` | `CharField(10)` / `varchar(10)` | Obligatorio; sin valor predeterminado. | Tipo del registro afectado: `tree`, `person` o `gardener`. |
+| `target_type` | `CharField(16)` / `varchar(16)` | Obligatorio; sin valor predeterminado. | Tipo del registro afectado: `tree`, `person`, `gardener` o `biographer`. |
 | `target_id` | `UUIDField` / `uuid`, sin FK | Obligatorio; capturado por la aplicación. | Identificador del registro afectado, conservado aunque se elimine. |
 | `target_label` | `TextField` / `text` | Obligatorio; capturado por la aplicación. | Nombre o descripción del registro afectado en ese momento. |
 | `changes` | `JSONField` / `jsonb` | Obligatorio; generado por la aplicación. | Valores anteriores y nuevos de los datos afectados. |
 | `created_at` | `DateTimeField` / `timestamptz` | Automático: `auto_now_add=True`. | Momento en que se registró la actividad. |
 
-### 13.2. Objetivos y acciones
+### 15.2. Objetivos y acciones
 
 | `target_type` | Registro identificado por `target_id` | Alcance |
 | --- | --- | --- |
 | `tree` | El propio `Tree`. | Nombre, imagen representativa, descripción, documentación, visibilidad y estado. |
-| `person` | Una `Person` del árbol. | Datos personales, parentescos, retratos, imágenes de galería, audios, videos y documentos. |
+| `person` | Una `Person` del árbol. | Datos personales, parentescos, biografías, retratos, imágenes de galería, audios, videos y documentos. |
 | `gardener` | Una participación `Gardener` del árbol. | Incorporación de colaboradores, cambios de rol y retiro de su participación. |
+| `biographer` | Un `Biographer` del árbol. | Creación, modificación o eliminación del registro compartido de autor y sus datos. |
 
 `gardener` identifica a quien realiza la acción. El objetivo puede ser otra participación: por ejemplo, el jardinero de Jorge cambia el rol del jardinero de Lucía.
 
 Los cambios de `Tree.picture` tienen como objetivo el árbol. Agregar, modificar o eliminar un registro `PersonPicture`, `PersonAudio`, `PersonVideo` o `PersonDocument` tiene como objetivo su persona y se registra como `updated`; `changes` identifica el tipo de archivo, su registro y los datos afectados.
 
-### 13.3. Estructura de changes
+Agregar, modificar o eliminar un registro `PersonBiography` tiene como objetivo su persona y se registra como `updated`; `changes` identifica la biografía y los datos afectados. Los cambios de `Biographer` tienen como objetivo el propio autor, con `action = created`, `updated` o `deleted` según la operación y `target_label` igual a su nombre al registrarla.
+
+### 15.3. Estructura de changes
 
 Cada dato afectado contiene sus valores `before` y `after`:
 
@@ -468,8 +535,9 @@ Cada dato afectado contiene sus valores `before` y `after`:
 - Las modificaciones incluyen únicamente los datos que realmente cambiaron.
 - Las creaciones y eliminaciones incluyen los datos relevantes para describir el registro.
 - Los detalles de archivos permiten identificar qué imagen, audio, video o documento se agregó, modificó o eliminó y los datos afectados.
+- Los detalles de biografías permiten identificar el texto agregado, modificado o eliminado y los cambios de contenido, autor o clasificación autobiográfica.
 
-### 13.4. Reglas de registro e integridad
+### 15.4. Reglas de registro e integridad
 
 - La aplicación identifica al jardinero mediante la sesión autenticada. Al realizar la acción debe existir su participación en el árbol y tener los permisos correspondientes.
 - El jardinero y el objetivo corresponden al mismo árbol. Cuando `target_type = tree`, `target_id` coincide con `tree.id`.
@@ -479,16 +547,16 @@ Cada dato afectado contiene sus valores `before` y `after`:
 - `gardener_name` y `target_label` se capturan al registrar la actividad y conservan su contenido aunque después cambien los nombres de los registros relacionados.
 - La modificación, su actividad y la actualización de `Tree.updated_at` se guardan en una misma transacción.
 - La edición del contenido respeta `Tree.status`. Las acciones autorizadas de archivar y reactivar también se registran.
-- Eliminar una persona o retirar a un jardinero conserva las actividades, sus identificadores de objetivo y sus nombres históricos. La FK `gardener` puede quedar en `NULL`.
+- Eliminar una persona, un autor de biografías o retirar a un jardinero conserva las actividades, sus identificadores de objetivo y sus nombres históricos. La FK `gardener` puede quedar en `NULL`.
 
-### 13.5. Consulta y conservación
+### 15.5. Consulta y conservación
 
 - Los jardineros consultan las entradas, pero no las editan. Los datos históricos se conservan; el modelo contiene `created_at` como fecha de registro.
 - La consulta inicial está habilitada para `owner` y `editor` del árbol; `reader` no tiene acceso a la bitácora. La visibilidad pública del árbol no convierte su bitácora en pública.
 - Las actividades se muestran por `created_at` descendente, con filtros por jardinero, acción o registro afectado.
 - La política de conservación al eliminar el árbol completo queda pendiente de definir, junto con el comportamiento de borrado de la FK `tree`.
 
-## 14. Reglas generales de relaciones e integridad
+## 16. Reglas generales de relaciones e integridad
 
 - Se guardan vínculos directos. Abuelos, bisabuelos, hermanos, medios hermanos, nietos y bisnietos se calculan a partir de ellos; no necesitan tablas propias por nivel.
 - Las agrupaciones de personas con hijos en común se deducen de `father` y `mother` dentro del mismo árbol.
@@ -496,19 +564,19 @@ Cada dato afectado contiene sus valores `before` y `after`:
 - Se propone impedir que alguien se registre como su propio progenitor y detectar ciclos de ascendencia. Compartir un antepasado entre ramas no constituye un ciclo.
 - Estos controles comprueban coherencia del modelo; no exigen que el autor demuestre documentalmente cada parentesco.
 - Cada autor puede registrar su versión de los hechos. Las fuentes y los documentos serán opcionales, según lo acordado.
-- Los roles se aplican dentro de cada árbol, también al crear, modificar o borrar sus personas, relaciones y archivos adjuntos.
-- La consulta de un árbol privado, sus fichas y sus archivos debe comprobar el acceso mediante `Gardener`; un árbol público permite consulta sin membresía.
+- Los roles se aplican dentro de cada árbol, también al crear, modificar o borrar sus personas, relaciones, biografías, autores de biografías y archivos adjuntos.
+- La consulta de un árbol privado, sus fichas, biografías, autores y archivos debe comprobar el acceso mediante `Gardener`; un árbol público permite consulta sin membresía.
 - Eliminar un progenitor no debe eliminar automáticamente a sus hijos; se usa `SET_NULL`.
 - Archivar una ficha y eliminarla son operaciones diferentes. El efecto de archivar sobre su presencia en el dibujo todavía debe definirse.
 - Coordenadas, franjas, colores, orden visual y persona principal se calculan para la vista. No son datos genealógicos persistidos.
 
 Los comportamientos `CASCADE` y `SET_NULL` descritos corresponden a `on_delete` de Django. Deben revisarse junto con las reglas de autorización y conservación antes de implementar borrados.
 
-## 15. Decisiones pendientes para completar el diagrama
+## 17. Decisiones pendientes para completar el diagrama
 
 | Tema | Qué falta decidir |
 | --- | --- |
-| Nombres | Nombres definitivos de `User`, `Tree`, `Person`, `Locality` y los atributos pendientes. `Gardener`, `PersonPicture`, `PersonAudio`, `PersonVideo`, `PersonDocument`, `TreeActivity` con sus campos, `picture`, `description`, `documentation`, `updated_at`, `visibility`, `status`, `place_of_birth`, `place_of_death`, `portrait` y `tree_portrait` están acordados. |
+| Nombres | Nombres definitivos de `User`, `Tree`, `Person`, `Locality` y los atributos pendientes. `Gardener`, `PersonBiography`, `Biographer`, `PersonPicture`, `PersonAudio`, `PersonVideo`, `PersonDocument`, `TreeActivity` con sus campos, `picture`, `description`, `documentation`, `updated_at`, `visibility`, `status`, `place_of_birth`, `place_of_death`, `portrait` y `tree_portrait` están acordados. |
 | Autenticación | Base de `User`, identificador de acceso y requisitos del correo. |
 | Visibilidad | Valor predeterminado de `Tree.visibility` al crear un árbol. |
 | Propiedad | Uno o varios `owner`; flujo para transferir propiedad y eliminar cuentas. |
@@ -518,13 +586,15 @@ Los comportamientos `CASCADE` y `SET_NULL` descritos corresponden a `on_delete` 
 | Imagen del árbol | Dimensiones y ajustes de recorte de `Tree.picture` para los listados. |
 | Audios, videos y documentos de personas | Límites de cantidad por persona y tamaño por archivo; validación y eventual conversión automática de formatos. |
 | Editor de documentación | Biblioteca y formato de edición para `Tree.documentation`. |
-| Historias y fuentes | Mantener textos dentro de la ficha o crear relatos independientes con autoría y referencias. |
+| Historias y fuentes | Estructura de relatos distintos de las biografías y su relación con documentos y fuentes opcionales. |
+| Presentación de biografías | Confirmar el orden propuesto por `created_at` descendente. |
+| Eliminación de autores | Comportamiento de borrado de `Biographer.tree` y `PersonBiography.biographer`, y conservación de las atribuciones al eliminar autores. |
 | Localidades | Separación entre catálogo compartido y contenido editorial de cada árbol. |
 | Direcciones web | UUID o slugs; alcance de unicidad de los slugs de persona. |
 | Borrado y archivo | Confirmar cascadas, referencias que se conservan y comportamiento público de las fichas archivadas. |
 | Conservación de actividades | Política de conservación de `TreeActivity` y comportamiento de su FK `tree` al eliminar el árbol completo. |
 
-## 16. Referencias
+## 18. Referencias
 
 - [Modelos de referencia](models.py): implementación de referencia para los campos de `Person` y `Locality`.
 - [Tecnologías del proyecto](tools-for-the-project.md): PostgreSQL, Django y almacenamiento R2.
